@@ -1,0 +1,185 @@
+version: '3.8'
+
+services:
+  # -------------------------------------
+  # 1. Frontend: Next.js Admin & Client Portal
+  # -------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+    container_name: agency_frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+      - NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - agency_net
+
+  # -------------------------------------
+  # 2. Backend: FastAPI Application
+  # -------------------------------------
+  backend:
+    build:
+      context: ./backend
+    container_name: agency_backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - postgres
+      - redis
+      - minio
+    networks:
+      - agency_net
+
+  # -------------------------------------
+  # 3. Database: PostgreSQL with PgVector
+  # -------------------------------------
+  postgres:
+    image: ankane/pgvector:v0.5.1
+    container_name: agency_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-agency_db}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - agency_net
+
+  # -------------------------------------
+  # 4. Cache & Broker: Redis
+  # -------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: agency_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    networks:
+      - agency_net
+
+  # -------------------------------------
+  # 5. Object Storage: MinIO
+  # -------------------------------------
+  minio:
+    image: minio/minio:latest
+    container_name: agency_minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-admin123}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+    networks:
+      - agency_net
+
+  # -------------------------------------
+  # 6. AI Model: Ollama
+  # -------------------------------------
+  ollama:
+    image: ollama/ollama:latest
+    container_name: agency_ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollamadata:/root/.ollama
+    networks:
+      - agency_net
+
+  # -------------------------------------
+  # 7. Reverse Proxy: Nginx
+  # -------------------------------------
+  nginx:
+    image: nginx:alpine
+    container_name: agency_nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend
+      - backend
+    networks:
+      - agency_net
+
+  # -------------------------------------
+  # 8. Observability: Prometheus & Grafana
+  # -------------------------------------
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: agency_prometheus
+    restart: unless-stopped
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - agency_net
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: agency_grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+    ports:
+      - "3001:3000"
+    volumes:
+      - grafanadata:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - agency_net
+
+  # -------------------------------------
+  # 9. Background Workers: Celery
+  # -------------------------------------
+  celery_worker:
+    build:
+      context: ./backend
+    container_name: agency_celery_worker
+    restart: unless-stopped
+    command: celery -A app.core.celery_app worker -l info
+    env_file:
+      - .env
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - agency_net
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:
+  ollamadata:
+  promdata:
+  grafanadata:
+
+networks:
+  agency_net:
+    driver: bridge
