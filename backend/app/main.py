@@ -21,8 +21,8 @@ def create_app() -> FastAPI:
     def root():
         return {"message": "Agency CRM API is running!"}
 
-    # Add routers here later
-    # app.include_router(api_router, prefix=settings.API_V1_STR)
+    from app.api.endpoints import leads
+    app.include_router(leads.router, prefix=f"{settings.API_V1_STR}/leads", tags=["leads"])
 
     return app
 
