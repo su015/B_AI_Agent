@@ -5,8 +5,8 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Agency CRM Dashboard",
-  description: "Manage leads, outreach, and projects.",
+  title: "DELTA X | AI Business Growth Agent",
+  description: "AI-powered automated lead generation and outreach platform.",
 };
 
 export default function RootLayout({
